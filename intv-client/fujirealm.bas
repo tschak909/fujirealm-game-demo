@@ -28,7 +28,6 @@
     INCLUDE "render.bas"
     INCLUDE "input.bas"
     INCLUDE "rt.bas"
-    INCLUDE "sound.bas"
 
 boot_start:
     MODE 0,0,0,0,0
@@ -126,6 +125,10 @@ offline_start:
 ' Shared setup + main loop
 ' ---------------------------------------------------------------------------
 game_setup:
+    ' Tracer slots and remote fire baselines live in cart RAM, which powers
+    ' up with garbage -- clear them before the first REMOTE_PLAYERS packet
+    ' can be compared against them.
+    GOSUB trc_clear
     cam_x = 0
     cam_y = 0
     GOSUB cm_track
@@ -240,3 +243,8 @@ offline_msg:
     INCLUDE "crc_tab.bas"
     INCLUDE "gfx.bas"
     INCLUDE "testmap.bas"
+' sound.bas is not boot-only, but it is self-contained and its envelope
+' tables are cold data -- moving it here buys back the $5000-$6FFF headroom
+' the tracer and reconcile work spent. Labels resolve globally and all three
+' segments are mapped at once, so placement costs nothing at runtime.
+    INCLUDE "sound.bas"

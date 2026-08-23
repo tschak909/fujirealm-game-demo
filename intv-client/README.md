@@ -88,11 +88,11 @@ at a different server forces a fresh login.
 | `bootstrap.bas` | `$BF` HELLO/WELCOME/WINDOW parser (also parses login replies) |
 | `rt.bas` | realtime v3 codec: COBS + CRC + builders + dispatch |
 | `cache.bas` | 32×24 terrain window (ring buffer), edge/fill/commit/resync |
-| `state.bas` | message handlers, prediction (ports of rt_state.c / predict.c) |
+| `state.bas` | message handlers, prediction, shot tracers (ports of rt_state.c / predict.c) |
 | `render.bas` | viewport repaint, object stamping, HUD, marquee, dialogue modal |
 | `input.bas` | disc/buttons/keypad, movement cadence |
 | `login.bas` | appkey identity, token parse, login round trip, name entry |
-| `sound.bas` | PSG effects (no PLAY — it costs 28 variables) |
+| `sound.bas` | PSG effects (no PLAY — it costs 28 variables); lives in the `$A000` segment |
 | `crc_tab.bas`, `gfx.bas`, `testmap.bas`, `server_cfg.bas` | generated |
 
 ## Design notes (why it looks like this)
@@ -114,11 +114,36 @@ at a different server forces a fresh login.
 - **Timers count `FRAME`, never loop passes** (a pass is 2–8 frames and
   varies). Note frame-based timeouts assume real-time frames — running
   jzIntv with `--ratecontrol=0` expires the bootstrap deadline instantly.
-- **Variable budget is the scarcest resource**: 215/222 8-bit and 37/47
-  16-bit in use. Entity/remote/item snapshots, text buffers, and both
-  terrain windows live in cart RAM (`$8100–$89BF`) via PEEK/POKE — see the
-  map in `frconst.bas`, and mind the masked-PEEK rules at the top of that
-  file (the v1.4.2 dropped-mask bug is real).
+- **Variables are tight, ROM is tighter**: 193/222 8-bit and 37/47 16-bit in
+  use — `intybasic` prints the authoritative count on stderr every build, and
+  overflow is a hard compile error rather than a silent corruption. The
+  `$5000–$6FFF` segment is the real constraint; see the ROM note below.
+  Entity/remote/item snapshots, tracer slots, text buffers, and both terrain
+  windows live in cart RAM (`$8100–$8A4F`) via PEEK/POKE — see the map in
+  `frconst.bas`, and mind the masked-PEEK rules at the top of that file (the
+  v1.4.2 dropped-mask bug is real, and `state.bas` still has pre-existing
+  bare loads that survive only because the upper byte happens to be clean
+  under emulation — suspect them first on a hardware bring-up).
+- **Beware name collisions between CONSTs and DIMs**: IntyBASIC identifiers
+  are case-insensitive, so a `CONST TRC_D` silently shadows a variable
+  `trc_d` on every read. The compiler only hints at it, as "assigned but
+  never read" — take that warning seriously.
+- **Shot tracers are four cart RAM slots, not one.** Slot 0 is always the
+  local shot so a burst of remote fire can never evict it; 1–3 are remote,
+  round-robin, drawn red (the Atari's split is the same, 1 local + 3
+  remote). They are five parallel stride-1 arrays rather than an array of
+  structs because the CP-1610 has no multiply. Beams are cosmetic on every
+  client — damage stays server-authoritative. `trc_clear` must run at
+  `game_setup` as well as on map change and respawn: cart RAM is garbage at
+  power-on, so without it the first `REMOTE_PLAYERS` packet compares fire
+  bits against noise and draws a phantom beam.
+- **Sound is a cross-client contract.** Effects 1–5 mirror the Atari and
+  Lynx exactly, so all three say the same things at the same moments; 6–7
+  are Intellivision-local (step, pickup) and are low priority, playing only
+  into an idle channel so a footstep cannot stomp a kill cue. The hurt cue
+  watches HUD health, not `WORLD_STATE` health — the latter is a placeholder
+  until the first HUD_UPDATE and would sound a hit when the real figure
+  arrives.
 - Cart RAM starts at `$8100`, not `$8000`: the console's STIC alias sits at
   `$8000–$803F` and jzIntv's layered bus can let it shadow cart RAM.
 - ROM is split `$5000–$6FFF` + `$A000–$B7FF` (`ASM ORG $A000` before the
@@ -174,6 +199,31 @@ bootstrap, movement/prediction/corrections, edge scrolling with acks in
 both axes, forced-desync resync → full window fill → commit, live tile
 updates, HUD/messages/quests, multi-page dialogue with accept/decline.
 
-Not yet exercised on real PiRTO II hardware. Deferred: shot tracer
-visuals, inventory overlay, per-map palette variants (cave tiles have their
-own colors already), NET_STATS telemetry, walk animation frames.
+Verified under jzIntv's debugger by driving the handlers directly (set `R5`
+to a return address, `R7` to the procedure, and read the cart RAM back):
+the remote fire-edge rules in full — newly-occupied seeds a baseline without
+drawing, a counter change on an occupied slot draws, an unchanged counter
+does not, a vacated slot forgets its baseline, and a re-occupied slot whose
+stale bits happen to match does not draw a phantom beam — plus the invalid
+facing guard, and `pr_reconcile` accepting a legal replay, advancing across
+a multi-step one, and hard-snapping on a blocked or out-of-window step.
+
+Not yet exercised on real PiRTO II hardware. Deferred: local player on STIC
+MOBs with sub-tile glide (the analogue of the Atari's Player/Missile work —
+`render.bas` explains why everything is card-stamped today), remote-player
+cap above 4, inventory overlay, per-map palette variants (cave tiles have
+their own colors already), NET_STATS telemetry, walk animation frames, and
+the unhandled inbound types (BYE, ENTITY_DELTA, INVENTORY, MAP_SUMMARY).
+
+Two things that read like regressions but are not:
+
+- **Most server messages are now silent.** `sound.bas` maps only the ids the
+  Atari and Lynx sound on (kills, level-up, death/respawn); the old build
+  beeped on every MESSAGE. That is the cross-client parity contract.
+- **The player can hard-snap without a `correction_flags` packet.**
+  `pr_reconcile` now re-validates each surviving predicted step, so a remote
+  player stepping into a cell you had queued clears the queue. Keypad 9
+  shows `pq_n` if you want to watch it happen.
+
+The PSG divisors in `sound.bas` are converted from the Lynx's frequency
+targets and have not been heard on hardware — they want a tuning pass.

@@ -31,6 +31,7 @@
     DIM #pq_seq(8)
     DIM pr_ok, pr_i, pr_j
     DIM hud_hp, hud_max, hud_lvl, hud_pvp
+    DIM hud_seen                ' a real HUD_UPDATE has landed (hurt-cue guard)
     DIM #hud_gold
     DIM msg_len, msg_off, msg_wait
     DIM q_len
@@ -45,7 +46,10 @@
     DIM cam_x, cam_y
     DIM repaint_full, hud_dirty
     DIM shd_n                   ' entries in SHDBUF (list itself is cart RAM)
-    DIM trc_ttl, trc_i          ' shot tracer frames remaining / path temp
+    ' trc_dir, not trc_d: IntyBASIC names are case-insensitive, so trc_d
+    ' would silently resolve to the TRC_D constant on every read.
+    DIM trc_i, trc_len, trc_dir ' tracer slot / path length / spawn direction
+    DIM trc_next                ' round-robin cursor over remote slots 1-3
     DIM rf_r, rf_c, rf_c0, rf_dst
     DIM sp_x, sp_y, sp_i
     DIM #sp_w
@@ -96,7 +100,7 @@
     DIM lg_tries
 
 ' --- sound (sound.bas)
-    DIM sfx_id, sfx_t
+    DIM sfx_id, sfx_at, sfx_end
 
 ' --- main loop (fujirealm.bas)
     DIM online

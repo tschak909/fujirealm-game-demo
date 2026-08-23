@@ -80,8 +80,18 @@
     CONST IDBUF   = $8960       ' identity record "user,token,host", 64B
     CONST TOKASC  = $89A0       ' token ASCII digits, 16B
     CONST NAMEBUF = $89B0       ' player name, 16B
-    CONST TRCBUF  = $89C0       ' shot tracer {x0,y0,dir,len}, 4B
-    CONST SHDBUF  = $89D0       ' stamp shadow list, 21 x {col,row}, 42B
+' Shot tracers are five parallel 4-byte arrays rather than an array of
+' structs: PEEK(TRC_X + slot) needs no multiply, and the CP-1610 has no MPY
+' (a variable "* 5" would be a library call). Same shape as the Atari's
+' rbullet_x/rbullet_y/... arrays.
+    CONST TRCBUF  = $89C0       ' shot tracers, 5 x 4B = 20B
+    CONST TRC_X   = TRCBUF + 0  ' muzzle cell
+    CONST TRC_Y   = TRCBUF + 4
+    CONST TRC_D   = TRCBUF + 8  ' wire facing 0-7
+    CONST TRC_L   = TRCBUF + 12 ' path length in cells
+    CONST TRC_T   = TRCBUF + 16 ' TTL in loop passes; 0 = slot free
+    CONST RFBASE  = $89E0       ' remote accepted-shot baselines, 4 x 1B
+    CONST SHDBUF  = $8A00       ' stamp shadow list, 40 x {col,row}, 80B
 
 ' ---------------------------------------------------------------------------
 ' Realtime v3 protocol (COBS-framed, CRC-16/CCITT-FALSE; see docs/PROTOCOL.md
@@ -123,6 +133,38 @@
     CONST PT_WELCOME     = $81
     CONST PT_LOGIN_REQ   = $A0
     CONST PT_LOGIN_RESP  = $A1
+
+' ---------------------------------------------------------------------------
+' Shot tracers. Slot 0 is always the local shot, so a burst of remote fire
+' can never evict it; 1-3 are remote, round-robin (the Atari's 1 local +
+' RBULLET_SLOTS=3). Tracers are cosmetic on every client -- damage stays
+' server-authoritative.
+' ---------------------------------------------------------------------------
+    CONST TRC_SLOTS  = 4
+    CONST TRC_TTL    = 5        ' loop passes a beam stays lit (NOT frames)
+    CONST SHOT_RANGE = 6        ' server shot range (atari PLAYER_BULLET_RANGE)
+
+' Stamp shadow list worst case: 1 player + 6 entities + 4 remotes + 4 items
+' + TRC_SLOTS x SHOT_RANGE beam cells = 39. Must match the SHDBUF allocation:
+' tracers stamp first, so a cap below the real worst case silently drops the
+' player card instead of a beam cell.
+    CONST SHD_MAX    = 40
+
+' ---------------------------------------------------------------------------
+' Sound effect ids. 1-5 are the five shared with the Atari and Lynx clients,
+' in the Lynx's order (lynx-client/src/sfx.h), so all three say the same
+' things at the same moments. 6-7 are Intellivision-local cues the other two
+' have no equivalent for, and are low priority -- see sound.bas.
+' ---------------------------------------------------------------------------
+    CONST SFX_SHOOT   = 1
+    CONST SFX_HURT    = 2
+    CONST SFX_DEATH   = 3
+    CONST SFX_KILL    = 4
+    CONST SFX_LEVELUP = 5
+    CONST SFX_STEP    = 6       ' machine-local extra
+    CONST SFX_PICKUP  = 7       ' machine-local extra
+    CONST SFX_ROW     = 4       ' envelope steps per effect; power of 2, no MPY
+    CONST SFX_MSG_MAX = 26      ' entries in sfx_msg_tab (server MSG_* ids)
 
 ' ---------------------------------------------------------------------------
 ' Timing (frames, on the free-running 16-bit FRAME counter)

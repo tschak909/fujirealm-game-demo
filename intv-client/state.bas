@@ -103,10 +103,18 @@ END
 
 ' ---------------------------------------------------------------------------
 ' pr_reconcile: drop queue entries the server has consumed (seq <= echo,
-' wrap-safe), then adopt the newest surviving prediction, else the server
-' position. (The Lynx additionally re-validates each surviving step against
-' the terrain; corrections arrive via correction_flags within a tick, so the
-' simplified form converges the same way.)
+' wrap-safe), then REPLAY the survivors from the authoritative position,
+' re-validating each step against the live terrain, entities and remote
+' players. An impossible step means the queue no longer describes a
+' reachable path: clear it and take the server position -- the same hard
+' snap a correction_flags packet forces. (Port of the Lynx's
+' predict_reconcile. Replaying from the server cell rather than adopting the
+' newest survivor is what gets a queued diagonal re-checked against the
+' corner rule, not just its destination.)
+'
+' Expect hard snaps without a correction_flags packet: queue two steps
+' toward a cell, have a remote player walk into it, and the replay rejects.
+' That is correct and self-correcting; keypad 9 shows pq_n.
 ' ---------------------------------------------------------------------------
 pr_reconcile: PROCEDURE
     pr_j = 0
@@ -125,13 +133,30 @@ pr_reconcile: PROCEDURE
         NEXT pr_i
     END IF
     pq_n = pr_j
-    IF pq_n > 0 THEN
-        px = pq_x(pq_n - 1)
-        py = pq_y(pq_n - 1)
-    ELSE
-        px = PEEK(RTWS + 6) AND 255
-        py = PEEK(RTWS + 7) AND 255
-    END IF
+    ' Replay from the authoritative position. sw_i is the loop index, not
+    ' pr_i/pr_j -- pr_can_step uses both as its own scan counters. sw_x/sw_y
+    ' are free here (st_world is done with them) and pr_step_ok consumes
+    ' them as inputs.
+    #t0 = PEEK(RTWS + 6) AND 255
+    px = #t0
+    #t0 = PEEK(RTWS + 7) AND 255
+    py = #t0
+    IF pq_n = 0 THEN RETURN
+    FOR sw_i = 0 TO pq_n - 1
+        mv_nx = pq_x(sw_i)
+        mv_ny = pq_y(sw_i)
+        GOSUB pr_step_ok
+        IF pr_ok = 0 THEN
+            pq_n = 0
+            #t0 = PEEK(RTWS + 6) AND 255
+            px = #t0
+            #t0 = PEEK(RTWS + 7) AND 255
+            py = #t0
+            RETURN
+        END IF
+        px = mv_nx
+        py = mv_ny
+    NEXT sw_i
 END
 
 ' ---------------------------------------------------------------------------
@@ -175,10 +200,141 @@ pr_can_step: PROCEDURE
 END
 
 ' ---------------------------------------------------------------------------
+' pr_step_ok: may the player move from (px,py) to (mv_nx,mv_ny)? The
+' destination plus, for a diagonal, both orthogonal side cells -- the server
+' refuses corner-cutting, so we apply the same full entry test to them
+' rather than checking terrain alone. Result in pr_ok.
+'
+' A diagonal is exactly the case where neither axis is unchanged, which is
+' why no direction argument is needed. Shared by ig_move (live input) and
+' pr_reconcile (replay), so both agree on what a legal step is.
+' Clobbers sw_x, sw_y, pr_i, pr_j.
+' ---------------------------------------------------------------------------
+pr_step_ok: PROCEDURE
+    sw_x = mv_nx
+    sw_y = mv_ny
+    GOSUB pr_can_step
+    IF pr_ok = 0 THEN RETURN
+    IF mv_nx = px THEN RETURN               ' orthogonal: destination is enough
+    IF mv_ny = py THEN RETURN
+    sw_x = mv_nx
+    sw_y = py
+    GOSUB pr_can_step
+    IF pr_ok = 0 THEN RETURN
+    sw_x = px
+    sw_y = mv_ny
+    GOSUB pr_can_step
+END
+
+' ---------------------------------------------------------------------------
+' trc_spawn: lay a cosmetic beam into tracer slot trc_i. Inputs: sw_x/sw_y =
+' the muzzle cell (world tiles), trc_dir = wire facing 0-7.
+'
+' Walks the server's line-of-sight rule for at most SHOT_RANGE cells and
+' records the run length, so the beam stops where the real shot stops.
+' Entities are not tested -- they stamp over the beam anyway. Beams are
+' cosmetic on every client; damage stays server-authoritative.
+'
+' Lives here rather than in render.bas because it needs dx_tab/dy_tab/los_tab
+' and the taddr DEF FN from cache.bas. Clobbers sw_x, sw_y, mv_nx, mv_ny,
+' trc_len, #t0, #t1.
+' ---------------------------------------------------------------------------
+trc_spawn: PROCEDURE
+    POKE TRC_X + trc_i, sw_x
+    POKE TRC_Y + trc_i, sw_y
+    POKE TRC_D + trc_i, trc_dir
+    trc_len = 0
+    WHILE trc_len < SHOT_RANGE
+        sw_x = sw_x + dx_tab(trc_dir)
+        sw_y = sw_y + dy_tab(trc_dir)
+        IF sw_x = 0 THEN EXIT WHILE
+        IF sw_y = 0 THEN EXIT WHILE
+        IF sw_x >= WORLD_W - 1 THEN EXIT WHILE
+        IF sw_y >= WORLD_H - 1 THEN EXIT WHILE
+        mv_nx = sw_x - org_x
+        IF mv_nx >= WIN_W THEN EXIT WHILE
+        mv_ny = sw_y - org_y
+        IF mv_ny >= WIN_H THEN EXIT WHILE
+        #t0 = PEEK(taddr(mv_nx, mv_ny)) AND 255
+        IF #t0 > 51 THEN EXIT WHILE
+        IF los_tab(#t0) THEN EXIT WHILE
+        trc_len = trc_len + 1
+    WEND
+    POKE TRC_L + trc_i, trc_len
+    ' an empty run leaves the slot free rather than lighting nothing
+    IF trc_len = 0 THEN
+        POKE TRC_T + trc_i, 0
+    ELSE
+        POKE TRC_T + trc_i, TRC_TTL
+    END IF
+END
+
+' ---------------------------------------------------------------------------
+' trc_clear: kill every beam and forget every remote fire baseline.
+'
+' Cart RAM is NOT zeroed at power-on, so this must run once before the game
+' loop as well as on map change and respawn -- otherwise the first
+' REMOTE_PLAYERS packet compares against garbage and spawns a phantom beam.
+' Zeroing the REMBUF state bytes is what lets st_remotes decide "was this
+' slot occupied last packet" from bit 0 alone, with no separate old-count.
+' (Atari clear_remote_bullets, Lynx clear_tracers.)
+' ---------------------------------------------------------------------------
+trc_clear: PROCEDURE
+    FOR trc_i = 0 TO TRC_SLOTS - 1
+        POKE TRC_T + trc_i, 0
+        POKE TRC_L + trc_i, 0
+    NEXT trc_i
+    trc_next = 1
+    FOR trc_i = 0 TO 3
+        POKE RFBASE + trc_i, 0
+        POKE REMBUF + trc_i * 4 + 3, 0
+    NEXT trc_i
+END
+
+' ---------------------------------------------------------------------------
+' trc_remote: spawn a beam for the remote player in REMBUF slot sw_i, using
+' the position and facing already copied there. Round-robins over slots
+' 1..TRC_SLOTS-1 so several players firing at once all show, and slot 0
+' (ours) is never evicted.
+'
+' Reading the record back out of REMBUF rather than off RTWS is what keeps
+' trc_spawn's clobber set harmless to the caller. Clobbers the trc_spawn set
+' plus sw_x/sw_y; sw_i survives, neither routine touches it.
+' ---------------------------------------------------------------------------
+trc_remote: PROCEDURE
+    #t0 = PEEK(REMBUF + sw_i * 4 + 2) AND 255
+    IF #t0 >= 8 THEN RETURN         ' garbage facing must not index dx_tab
+    trc_dir = #t0
+    #t0 = PEEK(REMBUF + sw_i * 4) AND 255
+    sw_x = #t0
+    #t0 = PEEK(REMBUF + sw_i * 4 + 1) AND 255
+    sw_y = #t0
+    trc_i = trc_next
+    trc_next = trc_next + 1
+    IF trc_next >= TRC_SLOTS THEN trc_next = 1
+    GOSUB trc_spawn
+END
+
+' ---------------------------------------------------------------------------
 ' st_hud: HUD_UPDATE (type 7)
 ' ---------------------------------------------------------------------------
 st_hud: PROCEDURE
-    hud_hp = PEEK(RTWS + 6) AND 255
+    ' Hurt cue on a health DROP. The HUD's health is the one to watch, not
+    ' WORLD_STATE's: before the first HUD_UPDATE the latter is a placeholder,
+    ' so watching it sounds a hit the moment the real figure arrives. Both
+    ' the Atari and Lynx trigger here for the same reason. hud_hp doubles as
+    ' the remembered previous value, and hud_seen suppresses the first
+    ' update -- which also keeps the offline demo (which presets hud_hp with
+    ' no packet) silent.
+    #t0 = PEEK(RTWS + 6) AND 255
+    IF hud_seen THEN
+        IF #t0 < hud_hp THEN
+            sfx_id = SFX_HURT
+            GOSUB sfx_start
+        END IF
+    END IF
+    hud_seen = 1
+    hud_hp = #t0
     hud_max = PEEK(RTWS + 7) AND 255
     hud_lvl = PEEK(RTWS + 8) AND 255
     #hud_gold = (PEEK(RTWS + 13) AND 255) + (PEEK(RTWS + 14) AND 255) * 256
@@ -202,8 +358,14 @@ st_msg: PROCEDURE
     msg_off = 0
     msg_wait = 0
     msg_dirty = 1
-    sfx_id = 5
-    GOSUB sfx_start
+    ' Message id picks the cue (death, respawn, kill, level-up); most ids
+    ' are silent, matching the Atari and Lynx. The bound is mandatory -- an
+    ' out-of-range DATA index reads whatever ROM follows the table.
+    #t0 = PEEK(RTWS + 6) AND 255
+    IF #t0 < SFX_MSG_MAX THEN
+        sfx_id = sfx_msg_tab(#t0)
+        GOSUB sfx_start
+    END IF
 END
 
 ' ---------------------------------------------------------------------------
@@ -228,15 +390,59 @@ st_quest: PROCEDURE
 END
 
 ' ---------------------------------------------------------------------------
-' st_remotes: REMOTE_PLAYERS (type 14): count x {x,y,facing,state}
+' st_remotes: REMOTE_PLAYERS (type 14): count x {x,y,facing,state}.
+'
+' The state byte carries bit 0 = alive, bit 1 = pvp, bits 2-3 = the low two
+' bits of the server's accepted-shot counter (docs/PROTOCOL.md). A change in
+' those bits on a slot that was ALREADY occupied means that player fired:
+' lay a cosmetic beam from its cell and facing. A freshly occupied slot only
+' seeds a baseline, and a vacated slot forgets its own, so the next occupant
+' is never treated as having fired. (Port of the Lynx's
+' apply_remote_players; the Atari does the same against remote_prev_fire.)
+'
+' Baselines are four stride-1 cart RAM bytes holding the RAW masked bits
+' rather than one packed 4x2-bit variable: the CP-1610 has no variable
+' shift, so unpacking would cost a divide or a table lookup per slot.
+'
+' Because vacated slots have their REMBUF state byte zeroed, "was this slot
+' occupied last packet" is just bit 0 of the old byte -- no separate
+' old-count is needed, and a stale remote can never be drawn or block a step.
 ' ---------------------------------------------------------------------------
 st_remotes: PROCEDURE
     rem_n = w_status
     IF rem_n > 4 THEN rem_n = 4
     IF rem_n > 0 THEN
-        FOR sw_i = 0 TO rem_n * 4 - 1
-            #t0 = PEEK(RTWS + 6 + sw_i) AND 255
-            POKE REMBUF + sw_i, #t0
+        FOR sw_i = 0 TO rem_n - 1
+            #t1 = RTWS + 6 + sw_i * 4
+            #t0 = PEEK(REMBUF + sw_i * 4 + 3) AND 255
+            sw_x = #t0                          ' state byte as it was
+            #t0 = PEEK(#t1 + 3) AND 255
+            sw_y = #t0                          ' state byte as it now is
+            #t0 = PEEK(#t1) AND 255
+            POKE REMBUF + sw_i * 4, #t0
+            #t0 = PEEK(#t1 + 1) AND 255
+            POKE REMBUF + sw_i * 4 + 1, #t0
+            #t0 = PEEK(#t1 + 2) AND 255
+            POKE REMBUF + sw_i * 4 + 2, #t0
+            POKE REMBUF + sw_i * 4 + 3, sw_y
+            ' Roll the baseline forward BEFORE the GOSUB -- trc_remote
+            ' clobbers sw_y, so it cannot be re-read afterwards. #t1 is
+            ' free here: the RTWS pointer is finished with.
+            #t1 = PEEK(RFBASE + sw_i) AND 255   ' baseline as it was
+            POKE RFBASE + sw_i, (sw_y AND 12)
+            ' fire edge: was occupied, still alive, shot counter moved
+            IF (sw_x AND 1) <> 0 THEN
+                IF (sw_y AND 1) <> 0 THEN
+                    IF (sw_y AND 12) <> #t1 THEN GOSUB trc_remote
+                END IF
+            END IF
+        NEXT sw_i
+    END IF
+    ' Vacated slots: drop the baseline and the stale state byte together.
+    IF rem_n < 4 THEN
+        FOR sw_i = rem_n TO 3
+            POKE RFBASE + sw_i, 0
+            POKE REMBUF + sw_i * 4 + 3, 0
         NEXT sw_i
     END IF
 END
@@ -279,6 +485,7 @@ st_mapchg: PROCEDURE
     itm_n = 0
     map_sync = 1
     msg_dirty = 1
+    GOSUB trc_clear             ' beams and fire baselines don't cross maps
     GOSUB snd_map_ready
 END
 
@@ -291,6 +498,7 @@ st_respawn: PROCEDURE
     hp = PEEK(RTWS + 9) AND 255
     pq_n = 0
     repaint_full = 1
+    GOSUB trc_clear             ' no stale beams across a respawn teleport
 END
 
 ' ---------------------------------------------------------------------------

@@ -52,34 +52,16 @@ ig_poll: PROCEDURE
             fire_ctr = fire_ctr + 1
             btn_bits = btn_bits + 1
             ps_dirty = 1
-            ' client-side tracer along the aim line, stopping where the
-            ' server's shot resolution would (LOS blockers, range 6);
-            ' entities aren't checked -- they draw over the tracer anyway
+            ' client-side beam along the aim line (trc_spawn walks the
+            ' server's LOS rule so it stops where the real shot stops).
+            ' Slot 0 is reserved for us, so a burst of remote fire can
+            ' never evict our own shot. aim is always 0-7 here.
             sw_x = px
             sw_y = py
+            trc_dir = aim
             trc_i = 0
-            WHILE trc_i < 6
-                sw_x = sw_x + dx_tab(aim)
-                sw_y = sw_y + dy_tab(aim)
-                IF sw_x = 0 THEN EXIT WHILE
-                IF sw_y = 0 THEN EXIT WHILE
-                IF sw_x >= WORLD_W - 1 THEN EXIT WHILE
-                IF sw_y >= WORLD_H - 1 THEN EXIT WHILE
-                mv_nx = sw_x - org_x
-                IF mv_nx >= WIN_W THEN EXIT WHILE
-                mv_ny = sw_y - org_y
-                IF mv_ny >= WIN_H THEN EXIT WHILE
-                #t0 = PEEK(taddr(mv_nx, mv_ny)) AND 255
-                IF #t0 > 51 THEN EXIT WHILE
-                IF los_tab(#t0) THEN EXIT WHILE
-                trc_i = trc_i + 1
-            WEND
-            POKE TRCBUF, px
-            POKE TRCBUF + 1, py
-            POKE TRCBUF + 2, aim
-            POKE TRCBUF + 3, trc_i
-            IF trc_i > 0 THEN trc_ttl = 5
-            sfx_id = 2
+            GOSUB trc_spawn
+            sfx_id = SFX_SHOOT
             GOSUB sfx_start
         END IF
     ELSE
@@ -90,7 +72,7 @@ ig_poll: PROCEDURE
             pickup_latch = 1
             pickup_ctr = pickup_ctr + 1
             ps_dirty = 1
-            sfx_id = 4
+            sfx_id = SFX_PICKUP
             GOSUB sfx_start
         END IF
     ELSE
@@ -119,39 +101,23 @@ ig_move: PROCEDURE
     IF ig_dir = 255 THEN RETURN
     facing = face_tab(ig_dir)
     IF world_tick = move_last_world THEN RETURN
-    sw_x = px + dx_tab(ig_dir)
-    sw_y = py + dy_tab(ig_dir)
-    ' diagonal steps additionally need BOTH orthogonal side cells enterable
-    ' (the server refuses corner-cutting)
-    IF ig_dir >= 4 THEN
-        GOSUB pr_can_step
-        IF pr_ok = 0 THEN RETURN
-        mv_nx = sw_x
-        mv_ny = sw_y
-        sw_y = py
-        GOSUB pr_can_step
-        IF pr_ok = 0 THEN RETURN
-        sw_x = px
-        sw_y = mv_ny
-        GOSUB pr_can_step
-        IF pr_ok = 0 THEN RETURN
-        sw_x = mv_nx
-        sw_y = mv_ny
-    ELSE
-        GOSUB pr_can_step
-        IF pr_ok = 0 THEN RETURN
-    END IF
+    ' pr_step_ok covers the destination and, for a diagonal, both orthogonal
+    ' side cells (the server refuses corner-cutting)
+    mv_nx = px + dx_tab(ig_dir)
+    mv_ny = py + dy_tab(ig_dir)
+    GOSUB pr_step_ok
+    IF pr_ok = 0 THEN RETURN
     ' prediction queue full = backpressure: stall, don't clear
     IF pq_n >= PQ_MAX THEN RETURN
-    px = sw_x
-    py = sw_y
+    px = mv_nx
+    py = mv_ny
     pq_x(pq_n) = px
     pq_y(pq_n) = py
     #pq_seq(pq_n) = #client_seq
     pq_n = pq_n + 1
     move_last_world = world_tick
     ps_dirty = 1
-    sfx_id = 1
+    sfx_id = SFX_STEP
     GOSUB sfx_start
 END
 
@@ -188,6 +154,6 @@ dlg_ack: PROCEDURE
     repaint_full = 1
     hud_dirty = 1
     msg_dirty = 1
-    sfx_id = 4
+    sfx_id = SFX_PICKUP
     GOSUB sfx_start
 END
