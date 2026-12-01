@@ -1,0 +1,16 @@
+# Copy to config.mk (untracked) to bake your own server into the cartridge
+# without passing the variables on every build. Same names as the other
+# clients take.
+#
+#   cp config.mk.example config.mk
+
+SERVER_HOST = 192.168.1.100
+HYBRID_SERVER_PORT = 9000
+LOGIN_SERVER_PORT = 9010
+
+# How many other players this build can render at once.
+# REMOTE_PLAYER_SLOTS = 12
+
+# Draw the local player with Player/Missile Graphics (1) or the 2x2 character
+# sprite (0).
+# PMG_PLAYER = 1

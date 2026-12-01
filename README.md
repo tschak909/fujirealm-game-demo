@@ -1,10 +1,10 @@
 # FujiRealm
 
 A small server-authoritative multiplayer RPG for retro hardware, playing over  
-[FujiNet](https://fujinet.online). One Python server and five clients: **Atari**  
-**8-bit** in 6502 assembly, **Atari Lynx** in C, **Intellivision** in IntyBASIC,  
-**Tandy CoCo 3** and **Amiga** in C, all speaking the same wire protocol to the  
-same live world.
+[FujiNet](https://fujinet.online). One Python server and six clients: **Atari**  
+**8-bit** and **Atari 5200** from one 6502 assembly source, **Atari Lynx** in C,  
+**Intellivision** in IntyBASIC, **Tandy CoCo 3** and **Amiga** in C, all  
+speaking the same wire protocol to the same live world.
 
 If you want to build a networked game for retro hardware  
 and you are staring at a blank file wondering how any of this fits together,  
@@ -39,14 +39,14 @@ licensed precisely so you can lift whatever is useful.
      │    IntyBASIC     │             │     CMOC / C     │
      │    GRAM cards    │             │  GIME scrolling  │
      └──────────────────┘             └──────────────────┘
-     ┌──────────────────┐
-     │   FujiNet NIO    │
-     └────────┬─────────┘
-     ┌────────┴─────────┐
-     │      Amiga       │
-     │  m68k gcc / C    │
-     │  Blitter masks   │
-     └──────────────────┘
+     ┌──────────────────┐             ┌──────────────────┐
+     │   FujiNet NIO    │             │ FujiNet mailbox  │
+     └────────┬─────────┘             └─────────┬────────┘
+     ┌────────┴─────────┐             ┌─────────┴────────┐
+     │      Amiga       │             │    Atari 5200    │
+     │  m68k gcc / C    │             │ the 800's source │
+     │  Blitter masks   │             │  + a 5200 layer  │
+     └──────────────────┘             └──────────────────┘
 ```
 
 ## What's in the box
@@ -55,6 +55,7 @@ licensed precisely so you can lift whatever is useful.
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `server/`        | The authoritative game server: world, entities, quests, combat, persistence, and the realtime protocol. Pure Python 3, standard library only. |
 | `atari8-client/` | Atari 8-bit client. MADS assembly, ANTIC mode 4, 2×2 tiles, talks to FujiNet over POKEY serial via a vendored Netstream handler.              |
+| `atari5200-client/` | Atari 5200 client: the Atari 8-bit source assembled for the 5200, plus the layer that stands in for the 800's OS and SIO. FujiNet 5200 cartridge mailbox. See its README. |
 | `lynx-client/`   | Atari Lynx client. cc65 C with a little assembly, Suzy sprite renderer, talks to FujiNet over ComLynx.                                        |
 | `intv-client/`   | Intellivision client. IntyBASIC, GRAM card tiles, talks to the Intellivision FujiNet (PiRTO II) through its mailbox. See its README.          |
 | `coco3-client/`  | Tandy CoCo 3 client. CMOC C, GIME hardware scrolling, FujiNet over DriveWire. See its README.                                                 |
@@ -72,7 +73,7 @@ per-machine, and the differences are the interesting part.
 | Tool                                | For                       | Needed                  |
 | ----------------------------------- | ------------------------- | ----------------------- |
 | `python3` (3.10+)                   | server, tools             | always                  |
-| [`mads`](https://mads.atari8.info/) | Atari 8-bit client        | to build the XEX        |
+| [`mads`](https://mads.atari8.info/) | Atari 8-bit and 5200      | to build the XEX / cart |
 | [`cc65`](https://cc65.github.io/)   | Lynx client               | to build the cart       |
 | `intybasic`, `as1600`               | Intellivision client      | to build the ROM        |
 | `cmoc`, `decb` (via `defoogi`)      | CoCo 3 client             | to build the disk       |
@@ -84,7 +85,7 @@ per-machine, and the differences are the interesting part.
 
 To actually play you need FujiNet hardware: a FujiNet for the Atari 8-bit, a  
 FujiNet-Lynx plus a flashcart for the Lynx, an Intellivision FujiNet, a CoCo  
-FujiNet, or an Amiga with FujiNet NIO. There is no FujiNet-capable Lynx  
+FujiNet, an Amiga with FujiNet NIO, or a FujiNet 5200 cartridge. There is no FujiNet-capable Lynx  
 emulator (yet), so Lynx changes are validated on real hardware.
 
 ## Build
@@ -94,6 +95,7 @@ make                  # Atari and Lynx
 make atari            # Atari 8-bit only  -> atari8-client/fujirealm.xex
 make lynx             # Lynx only         -> lynx-client/fujirealm.lnx
 make atr              # bootable disk     -> atari8-client/fujirealm.atr
+make atari5200        # Atari 5200        -> atari5200-client/fujirealm.a52
 make -C intv-client   # Intellivision     -> intv-client/fujirealm.bin/.cfg/.rom
 defoogi make coco     # CoCo 3            -> coco3-client/FUJIRLM3.dsk
 make -C amiga-client  # Amiga             -> amiga-client/build/FujiRealm
@@ -118,6 +120,7 @@ cp atari8-client/config.mk.example atari8-client/config.mk   # then edit
 cp lynx-client/config.mk.example  lynx-client/config.mk
 cp intv-client/config.mk.example  intv-client/config.mk
 cp coco3-client/config.mk.example coco3-client/config.mk
+cp atari5200-client/config.mk.example atari5200-client/config.mk
 ```
 
 `config.mk` is git-ignored. Changing the host forces a relink rather than  
@@ -194,9 +197,10 @@ Only online players are drawn — never enemies or NPCs.
 ## Test
 
 ```sh
-make test            # server + tools + Lynx host tests + Intellivision art check
+make test            # server + tools + Lynx host tests + Intellivision art check + 5200 build lint
 make test-server     # the server suite on its own
 make test-lynx       # Lynx host tests, render tests, and lint
+make test-5200       # build the 5200 cart; its listing lint and image checks
 make test-editor     # tile editor model tests (needs node)
 ```
 
@@ -209,7 +213,7 @@ the host, which is what makes a machine with no emulator tractable to work on.
 `tools/tile-editor/` is a static browser page; open it directly, no server.
 
 ```
-tile-editor/index.html  →  atari8-client/art/fujirealm_charsetter.json  →  make atari
+tile-editor/index.html  →  atari8-client/art/fujirealm_charsetter.json  →  make atari / make atari5200
 tile-editor/lynx.html   →  lynx-client/art/lynx_tileset.json            →  make -C lynx-client art
 tile-editor/intv.html   →  intv-client/art/intv_cards.json              →  make -C intv-client art
 tile-editor/coco.html   →  coco3-client/art/coco_tileset.json           →  defoogi make coco
@@ -252,7 +256,7 @@ it; attribution in your source is all that is asked.
 850 firmware by **Avery Lee**.
 - The tile editor is built on **[Charsetter](https://www.atari.org.pl/charsetter/)**  
 by Dely, used with their kind permission — thank you!
-- The Lynx client is built with **cc65**; the Atari client with **MADS**; the  
+- The Lynx client is built with **cc65**; the Atari 8-bit and 5200 clients with **MADS**; the  
 Intellivision client with **IntyBASIC**; the CoCo 3 client with **CMOC**; the  
 Amiga client with **m68k-amigaos-gcc**.
 - None of this exists without **[FujiNet](https://fujinet.online)**.

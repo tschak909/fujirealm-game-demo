@@ -586,7 +586,9 @@ def generate_include(font: list[int], tiles: list[list[int]], sprites: list[list
     # separate cave-font glyph copy is reserved. Freeing $7C00-$8000 gives the
     # paged dialogue modal a contiguous home (plan 14.11); a distinct cave font
     # is re-homed during the later art/tile-budget phase if needed.
-    lines.extend(["", "        org $8000"])
+    # ART_HIGH_ORG is $8000 on the 800; the 5200 build points it back at its
+    # packed ROM cursor (see the org $4F00 site in fujirealm.asm).
+    lines.extend(["", "        org ART_HIGH_ORG"])
     for quadrant, table in zip(QUADRANTS, sprites):
         _emit_table(lines, f"player_sprite_{quadrant}", table)
     lines.append("")

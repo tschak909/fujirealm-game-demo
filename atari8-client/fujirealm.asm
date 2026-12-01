@@ -3,11 +3,90 @@
 ;
 ; A small ANTIC text-mode game using a custom character set. Move the hunter
 ; with joystick port 1. Stop sick beavers before they destroy the forest.
+;
+; The same source builds the Atari 5200 client: atari5200-client assembles it
+; with -d:A5200=1 after setting the ROM cursor, and supplies stand-ins for the
+; 800 OS and hardware this file uses (see atari5200-client/README.md). Every
+; .if A5200 below is a 5200 alternative; the 800 build is unchanged by them.
+.ifndef A5200
+A5200 = 0
+.endif
 
+.if !A5200
         org $2000
+.endif
 
         icl "generated/build_options.inc"
 
+.if A5200
+; Atari 5200: GTIA $C0xx, POKEY $E8xx, ANTIC as on the 800. RAM stand-ins
+; (A52_*) replace the 800's OS variables; atari5200-client/src keeps them.
+SDLSTL  = $0005
+VDSLST  = $0206
+CHBAS   = A52_CHBAS
+OS_FONT_PAGE = $F8
+COLOR0  = $000C
+COLOR1  = $000D
+COLOR2  = $000E
+COLOR3  = $000F
+COLOR4  = $0010
+KEY     = A52_KEY
+RTCLOK  = $0002
+ATRACT  = $0004
+RANDOM  = $E80A
+CONSOL  = A52_CONSOL
+AUDF1   = $E800
+AUDC1   = $E801
+AUDF2   = $E802
+AUDC2   = $E803
+AUDF3   = $E804
+AUDC3   = $E805
+AUDF4   = $E806
+AUDC4   = $E807
+AUDCTL  = $E808
+SKCTL   = A52_SKCTL
+SKSTAT  = A52_SKSTAT
+WSYNC   = $D40A
+CHBASE  = $D409
+DLISTL  = $D402
+DLISTH  = $D403
+VCOUNT  = $D40B
+NMIEN   = $D40E
+CRITIC  = A52_CRITIC
+KEYDEL  = A52_KEYDEL
+PORTA   = A52_PORTA
+TRIG0   = $C010
+COLPF0  = $C016
+COLPF1  = $C017
+COLPF2  = $C018
+COLPF3  = $C019
+COLBK   = $C01A
+HPOSP0  = $C000
+HPOSP1  = $C001
+HPOSP2  = $C002
+HPOSP3  = $C003
+HPOSM0  = $C004
+HPOSM1  = $C005
+HPOSM2  = $C006
+HPOSM3  = $C007
+SIZEP0  = $C008
+SIZEP1  = $C009
+SIZEP2  = $C00A
+SIZEP3  = $C00B
+SIZEM   = $C00C
+COLPM0  = $C012
+COLPM1  = $C013
+COLPM2  = $C014
+COLPM3  = $C015
+PRIOR   = $C01B
+GRACTL  = $C01D
+DMACTL  = $D400
+PMBASE  = $D407
+SDMCTL  = $0007
+GPRIOR  = A52_GPRIOR
+PCOLR0  = $0008
+PCOLR1  = $0009
+.else
 SDLSTL  = $0230
 VDSLST  = $0200
 CHBAS   = $02F4
@@ -91,7 +170,45 @@ SDMCTL  = $022F
 GPRIOR  = $026F
 PCOLR0  = $02C0
 PCOLR1  = $02C1
+.endif
 
+.if A5200
+; 16K of RAM: see atari5200-client/src/ram5200.inc for the whole map. The
+; scratch buffers keep their 800 offsets from $8C00.
+SCREEN  = A52_SCREEN
+SCREEN_BACK = A52_SCREEN_BACK
+FONT    = A52_FONT
+WORLD   = A52_WORLD
+WORLD_PENDING = A52_WORLD_PENDING
+NET_PACKET_PAYLOAD_BUFFER = A52_SCRATCH+$300
+NET_REALTIME_PACKET_BUFFER = A52_SCRATCH+$280
+NET_REALTIME_TX_PACKET_BUFFER = A52_SCRATCH+$2C0
+APPKEY_DATA_BUFFER = A52_SCRATCH+$000
+LOGIN_PKT_BUFFER = A52_SCRATCH+$048
+USERNAME_BUFFER = A52_SCRATCH+$070
+TOKEN_BUFFER = A52_SCRATCH+$090
+APPKEY_OPEN_BUFFER = A52_SCRATCH+$0A0
+N_STATUS_BUFFER = A52_SCRATCH+$0A8
+TOKEN_TMP_BUFFER = A52_SCRATCH+$0B0
+TOKEN_BIN_BUFFER = A52_SCRATCH+$0B8
+NET_RT_STATE_BUFFER = A52_SCRATCH+$0C0
+LOGIN_STATE_BUFFER = A52_SCRATCH+$0D0
+SERVER_HOST_BUFFER = A52_SCRATCH+$200
+NETSTREAM_HOST_BUFFER = A52_SCRATCH+$240
+N_DEVICESPEC_BUFFER = A52_SCRATCH+$100
+; The Netstream handler's entry points, served by atari5200-client/src/nstrans.asm.
+NETSTREAM_BEGIN_STREAM = ns_begin_stream
+NETSTREAM_END_STREAM = ns_end_stream
+NETSTREAM_SEND_BYTE = ns_send_byte
+NETSTREAM_RECV_BYTE = ns_recv_byte
+NETSTREAM_BYTES_AVAIL = ns_bytes_avail
+NETSTREAM_GET_STATUS = ns_get_status
+NETSTREAM_GET_VIDEO_STD = ns_get_video_std
+NETSTREAM_INIT = ns_init
+NETSTREAM_GET_FINAL_FLAGS = ns_get_final
+NETSTREAM_GET_FINAL_AUDF3 = ns_get_final
+NETSTREAM_GET_FINAL_AUDF4 = ns_get_final
+.else
 SCREEN  = $4680
 SCREEN_BACK = $4A40
 FONT    = $5000
@@ -136,6 +253,7 @@ NETSTREAM_INIT = NETSTREAM_HANDLER_BASE+27
 NETSTREAM_GET_FINAL_FLAGS = NETSTREAM_HANDLER_BASE+30
 NETSTREAM_GET_FINAL_AUDF3 = NETSTREAM_HANDLER_BASE+33
 NETSTREAM_GET_FINAL_AUDF4 = NETSTREAM_HANDLER_BASE+36
+.endif
 ; Clock routing: POKEY has ONE internal serial clock (ch3+4), so full-duplex
 ; concurrent I/O needs an EXTERNAL clock on one direction to free that timer
 ; for the other -- both-internal ($03) kills TX (POKEY can't transmit while
@@ -369,7 +487,11 @@ DBYTLO = $0308
 DBYTHI = $0309
 DAUX1  = $030A
 DAUX2  = $030B
+.if A5200
+SIOV   = a52_siov
+.else
 SIOV   = $E459
+.endif
 
 FUJI_DEVICE = $70
 FUJI_UNIT   = $01
@@ -390,7 +512,11 @@ N_CMD_CLOSE  = $43
 N_OPEN_MODE_RW    = $0C
 N_OPEN_TRANS_NONE = $00
 
+.if A5200
+CIOV  = a52_ciov
+.else
 CIOV  = $E456
+.endif
 ; IOCB1, not IOCB0: IOCB0 is the OS's own screen-editor channel, already
 ; open to E: at coldstart, and fighting over its open/close state is
 ; fragile. IOCB1 starts closed, so opening it fresh is unremarkable.
@@ -1063,6 +1189,11 @@ update_display_lms
 wait_frame_tick
         lda RTCLOK
 wait_frame_tick_loop
+.if A5200
+; No serial IRQ fills a ring in the background on the 5200: the FujiNet
+; link is polled, and idle frame time is where it gets polled most.
+        jsr ns_frame_poll
+.endif
         cmp RTCLOK
         beq wait_frame_tick_loop
         inc hud_clock_lo
@@ -5935,6 +6066,10 @@ status_store_tile
         sta (ptr),y
         rts
 
+.if A5200
+A52_V1_ROM = *
+        org A52_V1_RAM,*
+.endif
 enemy_index
         dta 0
 player_health
@@ -6185,6 +6320,10 @@ current_font_page
         dta >FONT
 net_map_change_pending
         dta 0
+.if A5200
+A52_V1_END = *
+        org A52_V1_ROM+(A52_V1_END-A52_V1_RAM)
+.endif
 ; Round 2/3 realtime state lives in fixed RAM (see $8C00 equates). All of
 ; these are cleared in netstream_start_realtime or written before read;
 ; none rely on load-time zero init.
@@ -6346,11 +6485,19 @@ select_enemy_flash_hidden
 ; Guard: the main $2000 code/variable segment must end below the screen
 ; buffer at SCREEN ($4680). Phase 5 code growth silently pushed const tables
 ; into the screen region (clear_screen zeroed them); keep this assert.
+.if !A5200
         ert *>SCREEN
+.endif
 
 ; Constant tables live in the free gap between the font ($5000-$53FF area)
 ; and the title/message text data at $5600.
+.if !A5200
         org $5400
+.endif
+.if A5200
+A52_V2_ROM = *
+        org A52_V2_RAM,*
+.endif
 appkey_key_id
         dta FUJINET_APPKEY_IDENTITY
 server_host_len
@@ -6443,6 +6590,10 @@ sfx_request_save_wptr
         dta 0,0
 e_device_name
         dta 69,58,155
+.if A5200
+A52_V2_END = *
+        org A52_V2_ROM+(A52_V2_END-A52_V2_RAM)
+.endif
 
 show_connection_failed_screen
 ; Realtime play holds CRITIC=1 (see main_loop_os_sync); the stream is down
@@ -6469,7 +6620,9 @@ show_connection_failed_screen
         sta wptr+1
 show_connection_failed_normal
         jsr draw_text_lines
+.if !A5200
         jsr draw_title_baud
+.endif
 connection_failed_wait_action
         jsr wait_title_action
         cmp #TITLE_ACTION_BAUD
@@ -6483,6 +6636,10 @@ connection_failed_change_baud
 connection_failed_action_done
         rts
 
+.if A5200
+A52_V3_ROM = *
+        org A52_V3_RAM,*
+.endif
 netstream_args
         dta <NETSTREAM_BAUD_DEFAULT,>NETSTREAM_BAUD_DEFAULT,NETSTREAM_FLAGS
         dta <netstream_host,>netstream_host
@@ -6491,6 +6648,10 @@ netstream_realtime_args
         dta <netstream_host,>netstream_host
 netstream_baud_index
         dta 1
+.if A5200
+A52_V3_END = *
+        org A52_V3_ROM+(A52_V3_END-A52_V3_RAM)
+.endif
 ; ANTIC 4 character row encoding:
 ; each byte contains four 2-bit color pixels: bits 76,54,32,10.
 ; 00=COLOR4, 01=COLOR0, 10=COLOR1, 11=COLOR2, or COLOR3 when bit 7 is set
@@ -6668,6 +6829,10 @@ log_frame_2x2_data
         dta %00000000
         dta %00000000
 
+.if A5200
+A52_V4_ROM = *
+        org A52_V4_RAM,*
+.endif
 net_fill_id
         dta 0
 net_fill_commit_pending
@@ -6717,11 +6882,19 @@ remote_state_tmp
 ; Keyboard Space must remain cardinal after a diagonal joystick shot.
 last_cardinal_aim
         dta DIR_RIGHT
+.if A5200
+A52_V4_END = *
+        org A52_V4_ROM+(A52_V4_END-A52_V4_RAM)
+.endif
 
 ; Guard: const tables must not grow into the title/message data at $5600.
+.if !A5200
         ert *>$5600
+.endif
 
+.if !A5200
         org $5600
+.endif
 title_lines
         dta 2,15
         dta 38,53,42,41,50,37,33,44,45,TITLE_LINE_END
@@ -6749,10 +6922,19 @@ title_lines
         dta 53,51,37,50,46,33,45,37,OS_COLON,TITLE_LINE_END
         dta 15,11
         dta 48,50,37,51,51,0,38,41,50,37,0,52,47,0,51,52,33,50,52,TITLE_LINE_END
+.if A5200
+        dta 16,6
+        dta d'PRESS 0 TO CHANGE USERNAME',TITLE_LINE_END
+        dta 17,11
+        dta d'PRESS 3 FOR HELP',TITLE_LINE_END
+        dta 18,11
+        dta d'PRESS * FOR CONFIG',TITLE_LINE_END
+.else
         dta 16,6
         dta 48,50,37,51,51,0,35,0,52,47,0,35,40,33,46,39,37,0,53,51,37,50,46,33,45,37,TITLE_LINE_END
         dta 17,11
         dta 48,50,37,51,51,0,40,0,38,47,50,0,40,37,44,48,TITLE_LINE_END
+.endif
 ; No "OPTION BAUD" line and no rate readout here: 31250 is the known-good
 ; rate and the title screen no longer advertises changing it. OPTION still
 ; cycles the rate (see title_baud_select) -- silently, as an escape hatch --
@@ -6765,6 +6947,13 @@ connection_failed_lines
         dta 35,47,46,46,37,35,52,41,47,46,0,38,33,41,44,37,36,TITLE_LINE_END
         dta 10,11
         dta 46,47,0,51,37,50,54,37,50,0,38,47,53,46,36,TITLE_LINE_END
+.if A5200
+        dta 13,10
+        dta 48,50,37,51,51,0,38,41,50,37,0,52,47,0,50,37,52,50,57,TITLE_LINE_END
+        dta TITLE_END
+
+connection_unstable_lines
+.else
         dta 13,10
         dta 48,50,37,51,51,0,38,41,50,37,0,52,47,0,50,37,52,50,57,TITLE_LINE_END
         dta 19,8
@@ -6772,6 +6961,7 @@ connection_failed_lines
         dta TITLE_END
 
 connection_unstable_lines
+.endif
         dta 7,10
         dta 35,47,46,46,37,35,52,41,47,46,0,53,46,51,52,33,34,44,37,TITLE_LINE_END
         dta 10,13
@@ -6783,8 +6973,13 @@ connection_unstable_lines
         dta TITLE_END
 
 netstream_connect_lines
+.if A5200
+        dta 11,7
+        dta d'CONNECTING TO FUJIREALM..',TITLE_LINE_END
+.else
         dta 11,4
         dta 47,48,37,46,41,46,39,0,46,37,52,51,52,50,37,33,45,0,52,47,0,38,53,42,41,50,37,33,44,45,14,14,TITLE_LINE_END
+.endif
         dta TITLE_END
 
 netstream_pass_lines
@@ -6796,27 +6991,45 @@ netstream_pass_lines
         dta 35,47,46,52,41,46,53,41,46,39,0,39,33,45,37,TITLE_LINE_END
         dta TITLE_END
 
+.if A5200
+netstream_init_fail_lines
+        dta 7,14
+        dta d'NETWORK FAIL',TITLE_LINE_END
+.else
 netstream_init_fail_lines
         dta 7,12
         dta 46,37,52,51,52,50,37,33,45,0,38,33,41,44,TITLE_LINE_END
+.endif
         dta 10,15
         dta 41,46,41,52,0,38,33,41,44,37,36,TITLE_LINE_END
         dta 13,10
         dta 35,47,46,52,41,46,53,41,46,39,0,39,33,45,37,TITLE_LINE_END
         dta TITLE_END
 
+.if A5200
+netstream_send_fail_lines
+        dta 7,14
+        dta d'NETWORK FAIL',TITLE_LINE_END
+.else
 netstream_send_fail_lines
         dta 7,12
         dta 46,37,52,51,52,50,37,33,45,0,38,33,41,44,TITLE_LINE_END
+.endif
         dta 10,15
         dta 51,37,46,36,0,38,33,41,44,37,36,TITLE_LINE_END
         dta 13,10
         dta 35,47,46,52,41,46,53,41,46,39,0,39,33,45,37,TITLE_LINE_END
         dta TITLE_END
 
+.if A5200
+netstream_recv_fail_lines
+        dta 7,14
+        dta d'NETWORK FAIL',TITLE_LINE_END
+.else
 netstream_recv_fail_lines
         dta 7,12
         dta 46,37,52,51,52,50,37,33,45,0,38,33,41,44,TITLE_LINE_END
+.endif
         dta 10,15
         dta 50,37,35,54,0,38,33,41,44,37,36,TITLE_LINE_END
         dta 13,10
@@ -6969,7 +7182,9 @@ read_keyboard_realtime_done
 
 ; Relocated network, remote-tracer, title identity, and rename helpers. This
 ; segment keeps the tight main and $8000 blocks below their guarded boundaries.
+.if !A5200
         org $5A00
+.endif
 
 ; NET_RT_REMOTE_PLAYERS: count in the status byte (offset 3), followed by
 ; build-configurable x,y,facing,state records. State bits 2-3 carry the
@@ -7776,6 +7991,9 @@ title_change_username_down_no
 wait_title_action
 title_wait_press
         jsr disable_attract_mode
+.if A5200
+        jsr a52_title_keys              ; * hands the console back to CONFIG
+.endif
         lda CONSOL
         and #4
         beq title_wait_option_release
@@ -7826,7 +8044,9 @@ title_wait_option_release
         lda #TITLE_ACTION_BAUD
         rts
 
+.if !A5200
         ert *>WORLD
+.endif
 
 ; ---------------------------------------------------------------------------
 ; Realtime protocol v3 engine (Phase 39). Lives in the $6C00-$6FFF gap
@@ -7839,7 +8059,9 @@ title_wait_option_release
 ; The v2 header offsets are preserved, so every apply handler reads the
 ; decoded frame unchanged; the tail beyond the sent payload is re-padded
 ; with zeros (the server strips trailing zeros on encode).
+.if !A5200
         org $6C00
+.endif
 
 ; CRC-16/CCITT-FALSE nibble tables (poly $1021).
 netstream_crc16_tab_hi
@@ -7855,6 +8077,10 @@ netstream_v3_txlen_tab
 netstream_rt3_preamble_data
         dta 82,84,51,10                 ; "RT3" + newline
 
+.if A5200
+A52_V5_ROM = *
+        org A52_V5_RAM,*
+.endif
 net_crc_lo
         dta 0
 net_crc_hi
@@ -7898,6 +8124,10 @@ net_move_repeat_cfg
         dta 8
 net_walk_speed_index
         dta 1
+.if A5200
+A52_V5_END = *
+        org A52_V5_ROM+(A52_V5_END-A52_V5_RAM)
+.endif
 netstream_walk_speed_tab
         dta 6,8,10,12,15
 
@@ -8331,9 +8561,16 @@ aim_done
         rts
 
 ; Guard: the v3 engine must stay inside the $6C00-$6FFF cache gap.
+.if !A5200
         ert *>WORLD_PENDING
+.endif
 
+.if A5200
+A52_VDL_ROM = *
+        org A52_DL_RAM,*
+.else
         org $4E80
+.endif
 display_list_text
         dta $70,$70,$70
         dta $42
@@ -8356,7 +8593,18 @@ game_display_lms_hi
         dta $82
         dta $41,<display_list_game,>display_list_game
 
+; On the 5200 the tile2x2 copy targets are uninitialised RAM (filled by
+; copy_overworld_tile_tables before any read), the font sits at a fixed
+; 1K-aligned ROM page, and the rest of the art plus the code that follows it
+; resume the ROM cursor at ART_HIGH_ORG.
+.if A5200
+A52_VDL_END = *
+ART_HIGH_ORG = A52_VDL_ROM+(A52_VDL_END-A52_DL_RAM)
+        org A52_TILE_RAM
+.else
+ART_HIGH_ORG = $8000
         org $4F00
+.endif
         icl "generated/fujirealm_art.inc"
 ; The generated include owns the effective font, cave buffer allocation,
 ; dedicated local/remote player frames, and both 52-entry terrain tables.
@@ -8449,19 +8697,32 @@ inventory_modal_lines
         dta 51,52,41,35,43,51,0,56,0,0,0,TITLE_LINE_END
         dta 9,12
         dta 39,47,44,36,0,0,0,0,0,0,0,TITLE_LINE_END
+.if A5200
+        dta 14,15
+        dta d'FIRE CLOSE',TITLE_LINE_END
+        dta TITLE_END
+
+map_modal_lines
+.else
         dta 14,13
         dta 50,37,52,53,50,46,0,35,44,47,51,37,TITLE_LINE_END
         dta TITLE_END
 
 map_modal_lines
+.endif
         dta 2,18
         dta 45,33,48,TITLE_LINE_END
         dta 14,5
         dta 48,0,48,44,33,57,37,50,0,52,0,52,47,55,46,TITLE_LINE_END
         dta 16,5
         dta 35,0,35,33,54,37,0,39,0,39,50,33,54,37,TITLE_LINE_END
+.if A5200
+        dta 19,15
+        dta d'FIRE CLOSE',TITLE_LINE_END
+.else
         dta 19,13
         dta 50,37,52,53,50,46,0,35,44,47,51,37,TITLE_LINE_END
+.endif
         dta TITLE_END
 
 ; Static chrome only -- the NPC name/quest name and the offer's flavor
@@ -8471,11 +8732,41 @@ map_modal_lines
 quest_offer_modal_lines
         dta 3,15
         dta 46,37,55,0,49,53,37,51,52,TITLE_LINE_END
+.if A5200
+        dta 16,10
+        dta d'PRESS FIRE TO ACCEPT',TITLE_LINE_END
+.else
         dta 16,9
         dta 48,50,37,51,51,0,50,37,52,53,50,46,0,52,47,0,33,35,35,37,48,52,TITLE_LINE_END
+.endif
         dta TITLE_END
 
 help_modal_lines
+.if A5200
+        dta 2,18
+        dta d'HELP',TITLE_LINE_END
+        dta 4,6
+        dta d'STICK - MOVE',TITLE_LINE_END
+        dta 6,6
+        dta d'FIRE - FIRE / TALK',TITLE_LINE_END
+        dta 8,6
+        dta d'TOP BUTTON - INTERACT/ACCEPT',TITLE_LINE_END
+        dta 10,6
+        dta d'1 - INVENTORY',TITLE_LINE_END
+        dta 12,6
+        dta d'2 - MAP',TITLE_LINE_END
+        dta 14,6
+        dta d'3 - HELP (THIS SCREEN)',TITLE_LINE_END
+        dta 16,6
+        dta d'4 - TOGGLE PVP',TITLE_LINE_END
+        dta 18,6
+        dta d'5 - WALK SPEED',TITLE_LINE_END
+        dta 20,6
+        dta d'* - BACK TO THE TITLE',TITLE_LINE_END
+        dta 22,9
+        dta d'PRESS FIRE TO CONTINUE',TITLE_LINE_END
+        dta TITLE_END
+.else
         dta 2,18
         dta 40,37,44,48,TITLE_LINE_END
         dta 6,6
@@ -8497,6 +8788,7 @@ help_modal_lines
         dta 22,8
         dta 48,50,37,51,51,0,50,37,52,53,50,46,0,52,47,0,35,47,46,52,41,46,53,37,TITLE_LINE_END
         dta TITLE_END
+.endif
 
 show_inventory_modal
         lda #0
@@ -9021,6 +9313,28 @@ install_hud_dli
         rts
 
 hud_font_dli
+.if A5200
+; The 5200 BIOS takes ~5 cycles longer than the 800 OS to reach a DLI, which
+; with the VCOUNT tests below lands the WSYNC after the HUD row's first
+; character fetch: row 21 then draws in the game font. So the font comes
+; ready-made from zero page instead. The VBI primes the game font for the
+; top DLI, and each DLI leaves the other font for the next one.
+        pha
+        lda A52_DLI_CHB
+        sta WSYNC
+        sta CHBASE
+        cmp #OS_FONT_PAGE
+        beq hud_dli_next_game
+        lda #OS_FONT_PAGE
+        sta A52_DLI_CHB
+        pla
+        rti
+hud_dli_next_game
+        lda current_font_page
+        sta A52_DLI_CHB
+        pla
+        rti
+.else
         pha
         lda VCOUNT
         cmp #80
@@ -9038,6 +9352,7 @@ hud_dli_restore_game
         sta CHBASE
         pla
         rti
+.endif
 
 ; X/Y = display list lo/hi, A = font page. Call only immediately after
 ; wait_frame_tick so live ANTIC register writes land in early VBlank. The
@@ -9100,6 +9415,10 @@ sync_colors_hw
         rts
 .endif
 
+.if A5200
+A52_V6_ROM = *
+        org A52_V6_RAM,*
+.endif
 perf_world_packets
         dta 0
 perf_terrain_packets
@@ -9187,6 +9506,10 @@ hud_message_text
         :NET_RT_TEXT_MAX_LEN+1 dta 0
 hud_quest_text
         :NET_RT_TEXT_MAX_LEN+1 dta 0
+.if A5200
+A52_V6_END = *
+        org A52_V6_ROM+(A52_V6_END-A52_V6_RAM)
+.endif
 
 ; Called once per main-loop iteration regardless of other dirty flags, so a
 ; message/quest-done line clears itself out even if the player stands still
@@ -9776,6 +10099,10 @@ net_clear_item_state_done
 ; persists between packets (server sends change-driven updates only).
 ; item_kind holds the server item_id (1=gold, 2=sticks) used to pick
 ; ITEM_TILE_GOLD/ITEM_TILE_STICKS at draw time.
+.if A5200
+A52_V7_ROM = *
+        org A52_V7_RAM,*
+.endif
 item_x
         dta 0,0,0,0
 item_y
@@ -9790,6 +10117,10 @@ old_item_y
         dta 0,0,0,0
 old_item_alive
         dta 0,0,0,0
+.if A5200
+A52_V7_END = *
+        org A52_V7_ROM+(A52_V7_END-A52_V7_RAM)
+.endif
 
 ; Redraw remote tracers after terrain/dynamic repaint paths. This block has
 ; enough guarded headroom for the routine without pressuring WORLD at $6000.
@@ -9817,14 +10148,22 @@ draw_remote_bullets_done
         rts
 ; Guard: the high client code/data block must not grow into the fixed
 ; AppKey/login/NetStream scratch buffers at $8C00-$8FFF.
+.if !A5200
         ert *>APPKEY_DATA_BUFFER
+.endif
 
 ; ============================================================
 ; Phase 57: paged dialogue modal, housed in the reclaimed cave-font region
 ; ($7C00-$8000). Self-contained code + data + buffers; must stay below the
 ; player sprites at $8000.
 ; ============================================================
+.if !A5200
         org DIALOGUE_CODE
+.endif
+.if A5200
+A52_V8_ROM = *
+        org A52_V8_RAM,*
+.endif
 dialogue_speaker
         dta 0
 dialogue_page_index
@@ -9861,6 +10200,10 @@ dlg_wordlen
         dta 0
 dialogue_text
         :DIALOGUE_PAGE_MAX+1 dta 0
+.if A5200
+A52_V8_END = *
+        org A52_V8_ROM+(A52_V8_END-A52_V8_RAM)
+.endif
 
 ; DIALOGUE_PAGE handler: a display page arrives as one or more in-order chunks
 ; that are appended into dialogue_text. Chunk 0 resets the accumulator; an
@@ -10023,6 +10366,13 @@ dialogue_modal_decline
 dialogue_modal_exit
         lda #0
         sta dialogue_active
+.if A5200
+; The key that closed the modal (usually the * that declined) is still down
+; here; latch it, or the main loop reads that * again as "back to the title".
+        lda KEY
+        and #KEY_CODE_MASK
+        sta net_key_repeat_latch
+.endif
         jsr init_screen_buffers
         jsr wait_frame_tick
         ldx #<display_list_game
@@ -10313,12 +10663,21 @@ dlg_prompt_more
         dta 38,41,50,37,29,46,37,56,52,TITLE_LINE_END
 dlg_prompt_close
         dta 38,41,50,37,29,36,47,46,37,TITLE_LINE_END
+.if A5200
+dlg_prompt_offer
+        dta d'FIRE=YES *=NO',TITLE_LINE_END
+.else
 dlg_prompt_offer
         dta 38,41,50,37,29,57,37,51,0,37,51,35,29,46,47,TITLE_LINE_END
+.endif
 ; Guard: the dialogue block must stay below the player sprites at $8000.
+.if !A5200
         ert *>$8000
+.endif
 
+.if !A5200
         org SFX_CODE
+.endif
 draw_hud_pvp_kills
         lda #HUD_PVP_X+3
         sta screen_x
@@ -10497,6 +10856,10 @@ title_fire_or_space_down
         cmp #KEY_NONE
         beq title_fire_down_no
         and #KEY_CODE_MASK
+.if A5200
+        cmp #KEY_RETURN                 ; START or the top button
+        beq title_fire_down_yes
+.endif
         cmp #KEY_SPACE
         bne title_fire_down_no
 title_fire_down_yes
@@ -11096,7 +11459,9 @@ select_remote_facing_front
         rts
 
 ; Guard: helper/SFX block must not grow into the $A000 cartridge area.
+.if !A5200
         ert *>$A000
+.endif
 
 .if BUILD_PMG_PLAYER
 ; ---------------------------------------------------------------------------
@@ -11124,7 +11489,11 @@ select_remote_facing_front
 ; the first place. Build with PMG_PLAYER=0 for the character sprite instead.
 ; ---------------------------------------------------------------------------
 
+.if A5200
+PM_BASE_ADDR = A52_PM_BASE
+.else
 PM_BASE_ADDR = $A000
+.endif
 PM_MISSILES  = PM_BASE_ADDR+$300
 PM_P0        = PM_BASE_ADDR+$400
 PM_P1        = PM_BASE_ADDR+$500
@@ -11154,7 +11523,9 @@ PM_PLAYFIELD_TOP = 8+24
 PM_GLIDE_STEP_X = 3
 PM_GLIDE_STEP_Y = 6
 
+.if !A5200
         org $A800
+.endif
 
 ; Sprite colors. The third color is the bitwise OR of these two, which is what
 ; GTIA shows where P0 and P1 overlap under multicolor player mode, so pick the
@@ -11165,6 +11536,10 @@ pm_color0
 pm_color1
         dta $06
 
+.if A5200
+A52_V9_ROM = *
+        org A52_V9_RAM,*
+.endif
 pm_enabled
         dta 0
 pm_shown
@@ -11197,6 +11572,10 @@ pm_count
         dta 0
 pm_seeded
         dta 0
+.if A5200
+A52_V9_END = *
+        org A52_V9_ROM+(A52_V9_END-A52_V9_RAM)
+.endif
 
 ; Byte offset of each of the 6 local player frames inside pm_player_p*_data.
 ; A table rather than a multiply because PM_PLAYER_H is not a power of two.
@@ -11575,6 +11954,10 @@ PM_MISSILE_H = 8
 
 pm_missile_clear
         dta $fc,$f3,$cf,$3f
+.if A5200
+A52_V10_ROM = *
+        org A52_V10_RAM,*
+.endif
 pm_missile_prev_off
         dta 0,0,0,0
 pm_missile_prev_valid
@@ -11595,6 +11978,10 @@ pm_missile_off
         dta 0
 pm_shift
         dta 0
+.if A5200
+A52_V10_END = *
+        org A52_V10_ROM+(A52_V10_END-A52_V10_RAM)
+.endif
 
 pm_bullets_update
         lda #0
@@ -11736,7 +12123,11 @@ pm_missile_draw_shifted
         icl "generated/fujirealm_pm_art.inc"
 
 ; Guard: the PMG block must not run off the top of RAM.
+.if !A5200
         ert *>$C000
 .endif
+.endif
 
+.if !A5200
         run start
+.endif

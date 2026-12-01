@@ -12,8 +12,8 @@ LOGIN_SERVER_PORT ?= 9010
 MAKEOVERRIDES_PASS = SERVER_HOST=$(SERVER_HOST) \
 	HYBRID_SERVER_PORT=$(HYBRID_SERVER_PORT) LOGIN_SERVER_PORT=$(LOGIN_SERVER_PORT)
 
-.PHONY: all atari lynx coco atr nettest clean test test-server test-tools test-lynx \
-	test-intv test-editor run-server run-login-server run-smoke-server run-bootstrap-server
+.PHONY: all atari atari5200 lynx coco atr nettest clean test test-server test-tools test-lynx \
+	test-intv test-5200 test-editor run-server run-login-server run-smoke-server run-bootstrap-server
 
 all: atari lynx
 
@@ -22,6 +22,12 @@ atari:
 
 lynx:
 	$(MAKE) -C lynx-client all
+
+# The 800 client's source, assembled for the 5200 cartridge. It regenerates
+# atari8-client/generated/ with its own settings, so don't run it in parallel
+# with the atari target.
+atari5200:
+	$(MAKE) -C atari5200-client all
 
 # Needs cmoc, not on host PATH -- build with `defoogi make coco`. Not part of
 # `all` for the same reason intv-client isn't: its toolchain isn't universally
@@ -39,10 +45,11 @@ clean:
 	$(MAKE) -C atari8-client clean
 	$(MAKE) -C lynx-client clean
 	$(MAKE) -C coco3-client clean
+	$(MAKE) -C atari5200-client clean
 
 # --- tests ------------------------------------------------------------------
 
-test: test-server test-tools test-lynx test-intv
+test: test-server test-tools test-lynx test-intv test-5200
 
 test-server:
 	python3 -m unittest discover -s server/tests -p 'test_*.py'
@@ -59,6 +66,11 @@ test-lynx:
 # the rest of the suite does not, so this stays runnable everywhere.
 test-intv:
 	$(MAKE) -C intv-client check-art
+
+# Builds the cart, which runs its listing lint (tools/checkrom.py) and the
+# image checks (tools/mka52.py).
+test-5200:
+	$(MAKE) -C atari5200-client check
 
 # Needs node. The rest of the suite does not.
 test-editor:

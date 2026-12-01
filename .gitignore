@@ -13,6 +13,10 @@ atari8-client/netstream/NSENGINE.lab
 atari8-client/nettest/*.xex
 atari8-client/nettest/*.lst
 
+# Atari 5200 client build outputs
+atari5200-client/build/
+atari5200-client/fujirealm.a52
+
 # Lynx client build outputs
 lynx-client/build/
 lynx-client/fujirealm.lnx
